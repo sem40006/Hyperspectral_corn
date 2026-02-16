@@ -1,0 +1,466 @@
+---
+title: "Hyperspectral_corn"
+output: html_document
+date: "2026-01-27"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
+
+# 1) Loading Library
+```{r library}
+library(readxl)
+library(dplyr)
+library(tidyr)
+library(janitor)
+library(ggplot2)
+library(MASS)
+library(stringr)
+library(viridis)
+library(lmerTest)
+library(broom)
+library(modelr)
+library(patchwork)
+library(corrplot)
+library(terra)
+library(fasterRaster)
+
+```
+# 2) Loading Data Frame
+```{r}
+df <- read_xlsx("../2_Data/Corn_all.xlsx", sheet = "Total_data")
+
+```
+## a) Clean Data Frame
+```{r Clean names, Replace NA with zero}
+df1 <- df %>%
+  clean_names() %>%
+  mutate(across(everything(), ~replace(., is.na(.), 0))) %>%
+  arrange(field)
+
+
+```
+
+```{r Split into Fields}
+#USDA
+df_USDA <- df1 %>%
+  filter(field == "USDA")
+
+
+#Ironhorse (IxN)
+df_Ironhorse <- df1 %>%
+  filter(field == "Ironhorse")
+
+
+#Camilla (IxN)
+df_Camilla <- df1 %>%
+  filter(field == "Camilla")
+
+```
+
+```{r Convert Wide to Long}
+#USDA
+df_USDA_1 <- df_USDA %>%
+  pivot_longer(cols = starts_with("band"),
+               names_to = "band",
+               values_to = "reflectance"
+               )
+
+
+#Ironhorse
+df_Ironhorse_1 <- df_Ironhorse %>%
+  pivot_longer(cols = starts_with("band"),
+               names_to = "band",
+               values_to = "reflectance"
+               )
+
+
+#Camilla
+df_Camilla_1 <- df_Camilla %>%
+  pivot_longer(cols = starts_with("band"),
+               names_to = "band",
+               values_to = "reflectance"
+               )
+
+```
+
+# 3) Exploratory Data Analysis
+
+```{r Band to Wavelength}
+wavelength <- seq( 400, 1000, length.out= 300)    #Resonon captures from 400-1000nm, and I am asking to split this evenly over 300 bands
+
+#USDA
+df_USDA_2 <- df_USDA_1 %>%
+  mutate(
+    band = as.numeric(str_remove(band, "band_")),
+    wavelength = wavelength[band]
+  )
+
+
+#Ironhorse
+df_Ironhorse_2 <- df_Ironhorse_1 %>%
+  mutate(
+    band = as.numeric(str_remove(band, "band_")),
+    wavelength = wavelength[band]
+  )
+
+
+#Camilla
+df_Camilla_2 <- df_Camilla_1 %>%
+  mutate(
+    band = as.numeric(str_remove(band, "band_")),
+    wavelength = wavelength[band]
+  )
+
+  
+```
+
+```{r Separate by dap and average by plot}
+#USDA
+df_USDA_3 <- df_USDA_2 %>%
+  group_by(dap, n_treatmen, wavelength) %>%
+  summarize(
+    reflectance_mean = mean(reflectance, na.rm = TRUE),
+    .groups = "drop"
+  )
+ 
+ 
+#Ironhorse
+df_Ironhorse_3 <- df_Ironhorse_2 %>%
+  group_by(dap, n_treatmen, wavelength) %>%
+  summarize(
+    reflectance_mean = mean(reflectance, na.rm = TRUE),
+    .groups = "drop"
+  )
+ 
+ 
+#Camilla
+df_Camilla_3 <- df_Camilla_2 %>%
+  group_by(dap, n_treatmen, wavelength) %>%
+  summarize(
+    reflectance_mean = mean(reflectance, na.rm = TRUE),
+    .groups = "drop"
+  )
+ 
+
+```
+
+
+```{r USDA relfectance curve}
+USDA_Reflectance_Curve <- ggplot(df_USDA_3, aes(x = wavelength, y = reflectance_mean, color = n_treatmen))+
+  geom_line() +
+  facet_wrap(~dap)+
+  labs(
+    x = "Wavelength (nm)",
+    y = "Mean Reflectance",
+    color = "Treatment"
+  ) +
+  theme(axis.title.x = element_text(size = 30),
+        axis.title.y = element_text(size = 30)
+        ) +
+  theme_classic()
+
+ggsave("../3_Output/USDA_Reflectance_Curve.png", 
+       plot = USDA_Reflectance_Curve,
+       dpi = 600,
+       height = 5,
+       width = 10
+       )
+```
+
+```{r Ironhorse reflectance curve}
+Ironhorse_Reflectance_Curve <- ggplot(df_Ironhorse_3, aes(x = wavelength, y = reflectance_mean, color = n_treatmen))+
+  geom_line() +
+  facet_wrap(~dap)+
+  labs(
+    x = "Wavelength (nm)",
+    y = "Mean Reflectance",
+    color = "Treatment"
+  ) +
+  theme(axis.title.x = element_text(size = 30),
+        axis.title.y = element_text(size = 30)
+        ) +
+  theme_classic()
+
+ggsave("../3_Output/Ironhorse_Reflectance_Curve.png", 
+       plot = Ironhorse_Reflectance_Curve,
+       dpi = 600,
+       height = 5,
+       width = 10
+       )
+```
+
+```{r Ironhorse relfectance curve 800-1000nm }
+
+Ironhorse_Reflectance_Curve_Zoom <- ggplot(df_Ironhorse_3, aes(x = wavelength, y = reflectance_mean, color = n_treatmen))+
+  geom_line() +
+  facet_wrap(~dap)+
+  labs(
+    x = "Wavelength (nm)",
+    y = "Mean Reflectance",
+    color = "Treatment"
+  ) +
+  theme(axis.title.x = element_text(size = 30),
+        axis.title.y = element_text(size = 30)
+        ) +
+  coord_cartesian(xlim = c(800,1000))+
+  theme_classic() +
+    scale_color_viridis_d()
+  
+
+ggsave("../3_Output/Ironhorse_Reflectance_Curve_Zoom.png", 
+       plot = Ironhorse_Reflectance_Curve_Zoom,
+       dpi = 600,
+       height = 5,
+       width = 10
+       )
+```
+
+```{r Camilla reflectance curve}
+Camilla_Reflectance_Curve <- ggplot(df_Camilla_3, aes(x = wavelength, y = reflectance_mean, color = n_treatmen))+
+  geom_line() +
+  facet_wrap(~dap)+
+  labs(
+    x = "Wavelength (nm)",
+    y = "Mean Reflectance",
+    color = "Treatment"
+  ) +
+  theme(axis.title.x = element_text(size = 30),
+        axis.title.y = element_text(size = 30)
+        ) +
+  theme_classic()
+
+ggsave("../3_Output/Camilla_Reflectance_Curve.png", 
+       plot = Camilla_Reflectance_Curve,
+       dpi = 600,
+       height = 5,
+       width = 10
+       )
+```
+
+# 4) Plotting Physiological Data
+```{r USDA Physiological Traits}
+df_USDA_4 <- pivot_longer(df_USDA_2, 
+                          cols = c("gsw_mol_m_2_s_1", "e_apparent_mmol_1_m_2_s_1", "phi_ps2", "etr_umol1_m_2_s_1"),
+                          names_to = "physiological_variables",
+                          values_to = "values"
+                          ) %>%
+  mutate(dap = as.factor(dap))
+ 
+
+View(df_USDA_4)  
+
+USDA_bp_physiological_traits <-ggplot(data = df_USDA_4, aes(x = n_treatmen, y = values, color = dap))+
+  geom_boxplot()+
+  facet_wrap(~physiological_variables, scales = "free_y")+
+  labs(
+    x = "Nitrogen Treatment"
+  )
+
+USDA_bp_physiological_traits
+
+ggsave("../3_Output/USDA_physiological_bp.png",
+       plot = USDA_bp_physiological_traits,
+       height = 7,
+       width = 10
+       )
+
+```
+
+```{r Ironnhorse Physiological traits}
+df_Ironhorse_4 <- pivot_longer(df_Ironhorse_2, 
+                          cols = c("gsw_mol_m_2_s_1", "e_apparent_mmol_1_m_2_s_1", "phi_ps2", "etr_umol1_m_2_s_1"),
+                          names_to = "physiological_variables",
+                          values_to = "values"
+                          ) %>%
+  mutate(dap = as.factor(dap))
+
+Ironhorse_bp_physiological_traits <- ggplot(data = df_Ironhorse_4, aes(x = n_treatmen, y = values, color = dap))+
+  geom_boxplot()+
+  facet_wrap(~physiological_variables, scales = "free_y")+
+  labs(
+    x = "Nitrogen Treatment"
+  )
+
+ggsave ("../3_Output/Ironhorse_physiological_bp.png",
+        plot = Ironhorse_bp_physiological_traits,
+        height = 7,
+        width = 10
+        )
+
+```
+
+```{r Camilla Physiological Traits}
+df_Camilla_4 <- pivot_longer(df_Camilla_2, 
+                          cols = c("gsw_mol_m_2_s_1", "e_apparent_mmol_1_m_2_s_1", "phi_ps2", "etr_umol1_m_2_s_1"),
+                          names_to = "physiological_variables",
+                          values_to = "values"
+                          ) %>%
+  mutate(dap = as.factor(dap))
+
+
+Camilla_bp_physiological_traits <- ggplot(data = df_Camilla_4, aes(x = n_treatmen, y = values, color = dap))+
+  geom_boxplot()+
+  facet_wrap(~physiological_variables, scales = "free_y")+
+  labs(
+    x = "Nitrogen Treatment"
+  )
+
+ggsave ("../3_Output/Camilla_physiological_bp.png",
+        plot = Camilla_bp_physiological_traits,
+        height = 7,
+        width = 10
+        )
+```
+
+# 5) Correalate Physiological Parameters with %N
+```{r USDA Looking for correlation, trying to understand}
+df_USDA_5 <- df_USDA_2 %>%
+  dplyr::select(n_treatmen, field, year, stage, dap, id, percent_nitrogen, pnc_g_kg, gsw_mol_m_2_s_1, e_apparent_mmol_1_m_2_s_1, phi_ps2, etr_umol1_m_2_s_1)
+#USDA- pcn N vs gsw
+relationship_point_gsw <- ggplot(df_USDA_5, aes(x = pnc_g_kg, y = gsw_mol_m_2_s_1, color = n_treatmen))+
+  facet_wrap(~dap)+
+  geom_point()+
+  xlim(1, 45)
+
+ggsave("../3_Output/USDA_pcnvsgsw.png",
+       plot = relationship_point_gsw,
+       height = 7,
+       width = 10
+       )
+
+#USDA- pcn vs e_apparent         
+relationship_point_e_apparent <- ggplot(df_USDA_5, aes(x = pnc_g_kg, y = e_apparent_mmol_1_m_2_s_1, color = n_treatmen))+
+  facet_wrap(~dap)+
+  geom_point()+
+  xlim(1, 45)
+
+ggsave("../3_Output/USDA_pcn_vs_e_apparent.png",
+       plot = relationship_point_e_apparent,
+       height = 7,
+       width = 10
+       )
+#USDA- pcn vs phi_ps2
+#With dap
+relationship_point_phi_ps2_1 <- ggplot(df_USDA_5, aes(x = pnc_g_kg, y = phi_ps2, color = n_treatmen))+
+  facet_wrap(~dap)+
+  geom_point()+
+  xlim(5, 45)
+#without dap
+relationship_point_phi_ps2_2 <- ggplot(df_USDA_5, aes(x = pnc_g_kg, y = phi_ps2, color = n_treatmen))+
+  geom_point()+
+  xlim(5, 45)
+#treatment separated
+relationship_point_phi_ps2_1 <- ggplot(df_USDA_5, aes(x = pnc_g_kg, y = phi_ps2))+
+  facet_wrap("n_treatmen")+
+  geom_point()+
+  xlim(5, 45)
+#side by side
+relationship_point_phi_ps2_1 + relationship_point_phi_ps2_2
+
+ggsave("../3_Output/USDA_pcn_vs_phi_ps2.png",
+       plot = relationship_point_phi_ps2_1 + relationship_point_phi_ps2_2,
+       height = 7,
+       width = 15
+       )
+
+#USDA- pcn vs etr
+relationship_point_etr_umol1_m_2_s_1 <- ggplot(df_USDA_5, aes(x = pnc_g_kg, y = etr_umol1_m_2_s_1, color = n_treatmen))+
+  facet_wrap(~dap)+
+  geom_point()+
+  xlim(1, 45)
+
+ggsave("../3_Output/USDA_pcn_vs_etr.png",
+       plot = relationship_point_etr_umol1_m_2_s_1,
+       height = 7,
+       width = 10
+       )
+
+```
+
+```{rVegetation indicies}
+
+```
+
+```{r Linear Regression Ironhorse}
+df_Ironhorse_5 <- df_Ironhorse_2 %>%
+  dplyr::select(n_treatmen, field, year, stage, dap, id, percent_nitrogen, pnc_g_kg, gsw_mol_m_2_s_1, e_apparent_mmol_1_m_2_s_1, phi_ps2, etr_umol1_m_2_s_1)
+```
+
+```{r Linear Regression Camilla}
+df_Camilla_5 <- df_Camilla_2 %>%
+  dplyr::select(n_treatmen, field, year, stage, dap, id, percent_nitrogen, pnc_g_kg, gsw_mol_m_2_s_1, e_apparent_mmol_1_m_2_s_1, phi_ps2, etr_umol1_m_2_s_1)
+
+relationship_point_gsw_Camilla <- ggplot(df_Camilla_5, aes(x = pnc_g_kg, y = gsw_mol_m_2_s_1, color = n_treatmen))+
+  geom_point()+
+  xlim(5, 35)
+
+         
+relationship_point_e_apparent_Camilla <- ggplot(df_Camilla_5, aes(x = pnc_g_kg, y = e_apparent_mmol_1_m_2_s_1, color = n_treatmen))+
+  geom_point()+
+  xlim(5, 35)
+
+relationship_point_phi_ps2_Camilla <- ggplot(df_Camilla_5, aes(x = pnc_g_kg, y = phi_ps2, color = n_treatmen))+
+  geom_point()+
+  xlim(5, 35)
+
+relationship_point_etr_umol1_m_2_s_1_Camilla <- ggplot(df_Camilla_5, aes(x = pnc_g_kg, y = etr_umol1_m_2_s_1, color = n_treatmen))+
+  geom_point()+
+  xlim(5, 35)
+
+```
+
+```{r USDA- Correlation plot}
+num_55  <- df_USDA_5 %>% 
+  filter(dap == 91)%>%
+  dplyr::select(8:12)
+
+USDA_Corr <- cor(num_55)
+
+png("../3_Output/USDA_Corr.png",
+    width = 6,
+    height = 6,
+    units = "in",
+    res = 300)
+
+corrplot::corrplot(USDA_Corr)
+
+dev.off()
+```
+
+```{r Camilla- Correlation Plot}
+num_56 <- df_Camilla_5 %>%
+  filter(dap == 88) %>%
+  dplyr::select(8:12)
+Camilla_corr <- cor(num_56)
+
+png("../3_Output/Camilla_Corr.png",
+    width = 6,
+    height = 6,
+    units = "in",
+    res = 300)
+
+corrplot::corrplot(Camilla_corr)
+
+dev.off()
+
+
+
+```
+
+# Calculate Vegetation Indicies
+
+```{r USDA}
+ndvi_USDA <- vegindex(df_USDA_5, index = "NDVI")
+```
+
+# Feature Selection
+## Ridge Regression
+## Random Forest
+##
